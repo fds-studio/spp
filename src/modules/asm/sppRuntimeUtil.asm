@@ -1,4 +1,4 @@
-; (C) 2026 github.com/f35clt2 @ FDS
+; (C) 2026 github.com/fds-studio
 ; This program is licensed under AGPLv3 terms
 ; SPDX-License-Identifier: AGPL-3.0-only
 

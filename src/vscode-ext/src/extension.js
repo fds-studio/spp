@@ -1,3 +1,9 @@
+/*
+(C) 2026 github.com/fds-studio @ FDS
+This program is licensed under AGPLv3 terms
+SPDX-License-Identifier: AGPL-3.0-only
+*/
+
 const vscode = require("vscode");
 const { execFile } = require("child_process");
 const path = require("path");

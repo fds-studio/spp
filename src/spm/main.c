@@ -1,3 +1,9 @@
+/*
+(C) 2026 github.com/fds-studio @ FDS
+This program is licensed under AGPLv3 terms
+SPDX-License-Identifier: AGPL-3.0-only
+*/
+
 #include "spm.h"
 
 int main(int argc, char **argv) {

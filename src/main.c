@@ -1,5 +1,5 @@
 /*
-(C) 2026 github.com/f35clt2 @ FDS
+(C) 2026 github.com/fds-studio @ FDS
 This program is licensed under AGPLv3 terms
 SPDX-License-Identifier: AGPL-3.0-only
 */
@@ -540,7 +540,9 @@ int main(int argc, char **argv) {
         gccArgs[argIdx++] = (char *)options.cOutput;
         gccArgs[argIdx++] = "-o";
         gccArgs[argIdx++] = (char *)options.binaryOutput;
-        gccArgs[argIdx++] = "-lm";
+        #ifndef _WIN32
+            gccArgs[argIdx++] = "-lm";
+        #endif
         gccArgs[argIdx] = NULL;
 
         logMessage(LogLevelInfo, "building native binary '%s' (%s)", options.binaryOutput, options.optLevel);
@@ -555,7 +557,7 @@ int main(int argc, char **argv) {
             logMessage(LogLevelDebug, "removed temporary artifact '%s'", options.cOutput);
         }
         logMessage(LogLevelInfo, "binary build complete: '%s'", options.binaryOutput);
-    }
+        }
 
     freeCompilerOptions(&options);
     return 0;
