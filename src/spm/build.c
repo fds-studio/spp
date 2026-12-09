@@ -30,8 +30,7 @@ static void graphCollectPackage(ResolvedGraph *graph, const SpmConfig *cfg, cons
 
     char sePath[SPM_PATH_BUF] = "";
     if (explicitSePath && explicitSePath[0]) {
-        struct stat st;
-        if (stat(explicitSePath, &st) == 0 && S_ISDIR(st.st_mode)) {
+        if (spmIsDir(explicitSePath)) {
             joinPath(sePath, sizeof(sePath), explicitSePath, "se.config.toml");
         } else {
             copyStr(sePath, sizeof(sePath), explicitSePath);
@@ -39,8 +38,7 @@ static void graphCollectPackage(ResolvedGraph *graph, const SpmConfig *cfg, cons
     } else {
         for (int i = 0; i < cfg->localCount; i++) {
             if (strcmp(cfg->locals[i].key, pkgName) == 0) {
-                struct stat st;
-                if (stat(cfg->locals[i].value, &st) == 0 && S_ISDIR(st.st_mode)) {
+                if (spmIsDir(cfg->locals[i].value)) {
                     joinPath(sePath, sizeof(sePath), cfg->locals[i].value, "se.config.toml");
                 } else {
                     copyStr(sePath, sizeof(sePath), cfg->locals[i].value);
@@ -89,11 +87,11 @@ int cmdInit(void) {
     trimNewline(description);
 
     ensureDirSingle("src");
-    ensureDirSingle("src/SPPCache");
-    ensureDirSingle("src/SPPOutput");
+    ensureDirRecursive("src" SPM_PATH_SEP "SPPCache");
+    ensureDirRecursive("src" SPM_PATH_SEP "SPPOutput");
     ensureDirSingle("dependencies");
 
-    FILE *toml = fopen("spm.config.toml", "w");
+    FILE *toml = spmFopen("spm.config.toml", "w");
     if (!toml) {
         logOut(LogFatal, "failed creating spm.config.toml");
         return 1;
@@ -112,7 +110,7 @@ int cmdInit(void) {
         projectName, description);
     fclose(toml);
 
-    FILE *mainSpp = fopen("src/main.spp", "w");
+    FILE *mainSpp = spmFopen("src/main.spp", "w");
     if (!mainSpp) return 1;
     fprintf(mainSpp,
         "declare function Main() {\n"
@@ -121,7 +119,7 @@ int cmdInit(void) {
         "}\n");
     fclose(mainSpp);
 
-    FILE *gitignore = fopen(".gitignore", "w");
+    FILE *gitignore = spmFopen(".gitignore", "w");
     if (gitignore) {
         fprintf(gitignore, "*.tmp\nSPPOutput/\nSPPCache/\ndependencies/\n");
         fclose(gitignore);
@@ -132,8 +130,8 @@ int cmdInit(void) {
 }
 
 int cmdClean(void) {
-    clearDirectoryContents("src/SPPCache");
-    clearDirectoryContents("src/SPPOutput");
+    clearDirectoryContents("src" SPM_PATH_SEP "SPPCache");
+    clearDirectoryContents("src" SPM_PATH_SEP "SPPOutput");
     logOut(LogInfo, "cleaned src/SPPCache and src/SPPOutput");
     return 0;
 }
@@ -144,8 +142,8 @@ int buildTarget(SpmConfig *cfg, const char *targetPath, const char *outputName, 
         return 1;
     }
     ensureDirSingle("src");
-    ensureDirSingle("src/SPPCache");
-    ensureDirSingle("src/SPPOutput");
+    ensureDirRecursive("src" SPM_PATH_SEP "SPPCache");
+    ensureDirRecursive("src" SPM_PATH_SEP "SPPOutput");
 
     ResolvedGraph graph;
     memset(&graph, 0, sizeof(graph));
@@ -156,12 +154,8 @@ int buildTarget(SpmConfig *cfg, const char *targetPath, const char *outputName, 
 
     char cArtifact[256];
     char binArtifact[256];
-    snprintf(cArtifact, sizeof(cArtifact), "src/SPPCache/%s.c", outputName);
-#ifdef _WIN32
-    snprintf(binArtifact, sizeof(binArtifact), "src/SPPOutput/%s.exe", outputName);
-#else
-    snprintf(binArtifact, sizeof(binArtifact), "src/SPPOutput/%s", outputName);
-#endif
+    snprintf(cArtifact, sizeof(cArtifact), "src%sSPPCache%s%s.c", SPM_PATH_SEP, SPM_PATH_SEP, outputName);
+    snprintf(binArtifact, sizeof(binArtifact), "src%sSPPOutput%s%s%s", SPM_PATH_SEP, SPM_PATH_SEP, outputName, SPM_EXE_EXT);
 
     ArgList sppcArgs = { NULL, 0, 0 };
     argListPush(&sppcArgs, "sppc");
@@ -221,19 +215,13 @@ static int compareStrings(const void *a, const void *b) {
     return strcmp(*(const char**)a, *(const char**)b);
 }
 
-static bool hasSppExtension(const char *name) {
-    size_t len = strlen(name);
-    if (len < 4) return false;
-    return strcmp(name + len - 4, ".spp") == 0;
-}
-
 static bool isNegativeTest(const char *filePath) {
     const char *slash = strrchr(filePath, '/');
     const char *bslash = strrchr(filePath, '\\');
     const char *base = (bslash && (!slash || bslash > slash)) ? bslash + 1 : (slash ? slash + 1 : filePath);
     if (strncmp(base, "fail_", 5) == 0) return true;
 
-    FILE *f = fopen(filePath, "r");
+    FILE *f = spmFopen(filePath, "r");
     if (!f) return false;
     char firstLine[256] = "";
     if (fgets(firstLine, sizeof(firstLine), f)) {
@@ -260,49 +248,15 @@ int cmdTest(SpmConfig *cfg, int argc, char **argv) {
     char **testFiles = NULL;
     int testCount = 0;
 
-    struct stat st;
-    if (stat(testTarget, &st) != 0) {
+    if (spmIsRegularFile(testTarget)) {
+        testFiles = malloc(sizeof(char*));
+        if (testFiles) testFiles[testCount++] = strdup(testTarget);
+    } else if (spmIsDir(testTarget)) {
+        spmCollectSppFiles(testTarget, &testFiles, &testCount);
+        if (testCount > 1) qsort(testFiles, (size_t)testCount, sizeof(char*), compareStrings);
+    } else {
         logOut(LogFatal, "test target '%s' does not exist", testTarget);
         return 1;
-    }
-
-    if (S_ISREG(st.st_mode)) {
-        testFiles = malloc(sizeof(char*));
-        testFiles[testCount++] = strdup(testTarget);
-    } else if (S_ISDIR(st.st_mode)) {
-#ifdef _WIN32
-        char pattern[SPM_PATH_BUF];
-        if (!joinPath(pattern, sizeof(pattern), testTarget, "*.spp")) return 1;
-        WIN32_FIND_DATAA ffd;
-        HANDLE hFind = FindFirstFileA(pattern, &ffd);
-        if (hFind != INVALID_HANDLE_VALUE) {
-            do {
-                if (!(ffd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && hasSppExtension(ffd.cFileName)) {
-                    char fullPath[SPM_PATH_BUF];
-                    if (joinPath(fullPath, sizeof(fullPath), testTarget, ffd.cFileName)) {
-                        testFiles = realloc(testFiles, (size_t)(testCount + 1) * sizeof(char*));
-                        testFiles[testCount++] = strdup(fullPath);
-                    }
-                }
-            } while (FindNextFileA(hFind, &ffd));
-            FindClose(hFind);
-        }
-#else
-        DIR *dir = opendir(testTarget);
-        if (!dir) return 1;
-        struct dirent *entry;
-        while ((entry = readdir(dir)) != NULL) {
-            if (hasSppExtension(entry->d_name)) {
-                char fullPath[SPM_PATH_BUF];
-                if (joinPath(fullPath, sizeof(fullPath), testTarget, entry->d_name)) {
-                    testFiles = realloc(testFiles, (size_t)(testCount + 1) * sizeof(char*));
-                    testFiles[testCount++] = strdup(fullPath);
-                }
-            }
-        }
-        closedir(dir);
-#endif
-        if (testCount > 1) qsort(testFiles, (size_t)testCount, sizeof(char*), compareStrings);
     }
 
     if (testCount == 0) {
@@ -337,11 +291,7 @@ int cmdTest(SpmConfig *cfg, int argc, char **argv) {
                 failed++;
             } else {
                 char runBin[128];
-#ifdef _WIN32
-                snprintf(runBin, sizeof(runBin), "src/SPPOutput/%s.exe", outName);
-#else
-                snprintf(runBin, sizeof(runBin), "./src/SPPOutput/%s", outName);
-#endif
+                snprintf(runBin, sizeof(runBin), "%ssrc%sSPPOutput%s%s%s", SPM_RUN_PREFIX, SPM_PATH_SEP, SPM_PATH_SEP, outName, SPM_EXE_EXT);
                 char *runArgs[] = { runBin, NULL };
                 int rc = runSubprocess(runArgs, true);
                 long long elapsed = nowMillis() - t0;
@@ -395,11 +345,7 @@ int cmdRun(SpmConfig *cfg, int argc, char **argv) {
         return 1;
     }
     char runBin[128];
-#ifdef _WIN32
-    snprintf(runBin, sizeof(runBin), "src/SPPOutput/%s.exe", scriptKey);
-#else
-    snprintf(runBin, sizeof(runBin), "./src/SPPOutput/%s", scriptKey);
-#endif
+    snprintf(runBin, sizeof(runBin), "%ssrc%sSPPOutput%s%s%s", SPM_RUN_PREFIX, SPM_PATH_SEP, SPM_PATH_SEP, scriptKey, SPM_EXE_EXT);
     char *runArgs[] = { runBin, NULL };
     return runSubprocess(runArgs, false);
 }

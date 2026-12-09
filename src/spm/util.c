@@ -92,258 +92,6 @@ void argListFree(ArgList *list) {
     list->capacity = 0;
 }
 
-#ifdef _WIN32
-static void appendWinQuotedArg(char **buf, size_t *len, size_t *cap, const char *arg) {
-    bool needQuotes = (*arg == '\0');
-    for (const char *p = arg; *p; p++) {
-        if (*p == ' ' || *p == '\t' || *p == '"') {
-            needQuotes = true;
-            break;
-        }
-    }
-    if (!needQuotes) {
-        size_t alen = strlen(arg);
-        while (*len + alen + 2 >= *cap) {
-            *cap *= 2;
-            char *g = realloc(*buf, *cap);
-            if (!g) exit(1);
-            *buf = g;
-        }
-        memcpy(*buf + *len, arg, alen);
-        *len += alen;
-        (*buf)[*len] = '\0';
-        return;
-    }
-    if (*len + 2 >= *cap) {
-        *cap *= 2;
-        char *g = realloc(*buf, *cap);
-        if (!g) exit(1);
-        *buf = g;
-    }
-    (*buf)[(*len)++] = '"';
-    const char *p = arg;
-    while (*p) {
-        size_t bsCount = 0;
-        while (*p == '\\') {
-            bsCount++;
-            p++;
-        }
-        size_t needed = bsCount * 2 + 4;
-        while (*len + needed >= *cap) {
-            *cap *= 2;
-            char *g = realloc(*buf, *cap);
-            if (!g) exit(1);
-            *buf = g;
-        }
-        if (*p == '\0') {
-            for (size_t i = 0; i < bsCount * 2; i++) (*buf)[(*len)++] = '\\';
-            break;
-        } else if (*p == '"') {
-            for (size_t i = 0; i < bsCount * 2 + 1; i++) (*buf)[(*len)++] = '\\';
-            (*buf)[(*len)++] = '"';
-            p++;
-        } else {
-            for (size_t i = 0; i < bsCount; i++) (*buf)[(*len)++] = '\\';
-            (*buf)[(*len)++] = *p++;
-        }
-    }
-    (*buf)[(*len)++] = '"';
-    (*buf)[*len] = '\0';
-}
-
-int runSubprocess(char *const argv[], bool quiet) {
-    if (!argv || !argv[0]) return -1;
-    size_t len = 0;
-    size_t cap = 256;
-    char *cmdLine = malloc(cap);
-    if (!cmdLine) return -1;
-    cmdLine[0] = '\0';
-
-    for (int i = 0; argv[i]; i++) {
-        if (i > 0) {
-            if (len + 2 >= cap) {
-                cap *= 2;
-                char *g = realloc(cmdLine, cap);
-                if (!g) {
-                    free(cmdLine);
-                    return -1;
-                }
-                cmdLine = g;
-            }
-            cmdLine[len++] = ' ';
-            cmdLine[len] = '\0';
-        }
-        appendWinQuotedArg(&cmdLine, &len, &cap, argv[i]);
-    }
-
-    STARTUPINFOA si;
-    PROCESS_INFORMATION pi;
-    ZeroMemory(&si, sizeof(si));
-    si.cb = sizeof(si);
-    ZeroMemory(&pi, sizeof(pi));
-
-    HANDLE hNul = INVALID_HANDLE_VALUE;
-    BOOL inheritHandles = FALSE;
-    if (quiet) {
-        SECURITY_ATTRIBUTES sa;
-        sa.nLength = sizeof(sa);
-        sa.lpSecurityDescriptor = NULL;
-        sa.bInheritHandle = TRUE;
-        hNul = CreateFileA("NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                           &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-        if (hNul != INVALID_HANDLE_VALUE) {
-            si.dwFlags = STARTF_USESTDHANDLES;
-            si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-            si.hStdOutput = hNul;
-            si.hStdError = hNul;
-            inheritHandles = TRUE;
-        }
-    }
-
-    BOOL ok = CreateProcessA(NULL, cmdLine, NULL, NULL, inheritHandles, 0, NULL, NULL, &si, &pi);
-    free(cmdLine);
-    if (hNul != INVALID_HANDLE_VALUE) CloseHandle(hNul);
-    if (!ok) return -1;
-
-    WaitForSingleObject(pi.hProcess, INFINITE);
-    DWORD exitCode = 1;
-    GetExitCodeProcess(pi.hProcess, &exitCode);
-    CloseHandle(pi.hProcess);
-    CloseHandle(pi.hThread);
-    return (int)exitCode;
-}
-
-int runSubprocessCapture(char *const argv[], char *outBuf, size_t outCap) {
-    if (!argv || !argv[0] || !outBuf || outCap == 0) return -1;
-    outBuf[0] = '\0';
-    size_t len = 0;
-    size_t cap = 256;
-    char *cmdLine = malloc(cap);
-    if (!cmdLine) return -1;
-    cmdLine[0] = '\0';
-    for (int i = 0; argv[i]; i++) {
-        if (i > 0) {
-            if (len + 2 >= cap) {
-                cap *= 2;
-                char *g = realloc(cmdLine, cap);
-                if (!g) {
-                    free(cmdLine);
-                    return -1;
-                }
-                cmdLine = g;
-            }
-            cmdLine[len++] = ' ';
-            cmdLine[len] = '\0';
-        }
-        appendWinQuotedArg(&cmdLine, &len, &cap, argv[i]);
-    }
-    SECURITY_ATTRIBUTES sa;
-    sa.nLength = sizeof(sa);
-    sa.lpSecurityDescriptor = NULL;
-    sa.bInheritHandle = TRUE;
-    HANDLE hRead = NULL;
-    HANDLE hWrite = NULL;
-    if (!CreatePipe(&hRead, &hWrite, &sa, 0)) {
-        free(cmdLine);
-        return -1;
-    }
-    SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
-    STARTUPINFOA si;
-    PROCESS_INFORMATION pi;
-    ZeroMemory(&si, sizeof(si));
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-    si.hStdOutput = hWrite;
-    si.hStdError = hWrite;
-    ZeroMemory(&pi, sizeof(pi));
-    BOOL ok = CreateProcessA(NULL, cmdLine, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
-    free(cmdLine);
-    CloseHandle(hWrite);
-    if (!ok) {
-        CloseHandle(hRead);
-        return -1;
-    }
-    size_t total = 0;
-    DWORD nr = 0;
-    char chunk[512];
-    while (ReadFile(hRead, chunk, sizeof(chunk), &nr, NULL) && nr > 0) {
-        size_t copyLen = (total + nr < outCap) ? (size_t)nr : (outCap - 1 - total);
-        if (copyLen > 0) {
-            memcpy(outBuf + total, chunk, copyLen);
-            total += copyLen;
-        }
-    }
-    outBuf[total] = '\0';
-    CloseHandle(hRead);
-    WaitForSingleObject(pi.hProcess, INFINITE);
-    DWORD exitCode = 1;
-    GetExitCodeProcess(pi.hProcess, &exitCode);
-    CloseHandle(pi.hProcess);
-    CloseHandle(pi.hThread);
-    return (int)exitCode;
-}
-#else
-int runSubprocess(char *const argv[], bool quiet) {
-    pid_t pid = fork();
-    if (pid < 0) return -1;
-    if (pid == 0) {
-        if (quiet) {
-            int nullFd = open("/dev/null", O_WRONLY);
-            if (nullFd >= 0) {
-                dup2(nullFd, STDOUT_FILENO);
-                dup2(nullFd, STDERR_FILENO);
-                close(nullFd);
-            }
-        }
-        execvp(argv[0], argv);
-        _exit(127);
-    }
-    int status = 0;
-    if (waitpid(pid, &status, 0) < 0) return -1;
-    if (WIFEXITED(status)) return WEXITSTATUS(status);
-    return -1;
-}
-
-int runSubprocessCapture(char *const argv[], char *outBuf, size_t outCap) {
-    if (!argv || !argv[0] || !outBuf || outCap == 0) return -1;
-    outBuf[0] = '\0';
-    int pipeFds[2];
-    if (pipe(pipeFds) != 0) return -1;
-    pid_t pid = fork();
-    if (pid < 0) {
-        close(pipeFds[0]);
-        close(pipeFds[1]);
-        return -1;
-    }
-    if (pid == 0) {
-        close(pipeFds[0]);
-        dup2(pipeFds[1], STDOUT_FILENO);
-        dup2(pipeFds[1], STDERR_FILENO);
-        close(pipeFds[1]);
-        execvp(argv[0], argv);
-        _exit(127);
-    }
-    close(pipeFds[1]);
-    size_t total = 0;
-    ssize_t nr;
-    char chunk[512];
-    while ((nr = read(pipeFds[0], chunk, sizeof(chunk))) > 0) {
-        size_t copyLen = (total + (size_t)nr < outCap) ? (size_t)nr : (outCap - 1 - total);
-        if (copyLen > 0) {
-            memcpy(outBuf + total, chunk, copyLen);
-            total += copyLen;
-        }
-    }
-    outBuf[total] = '\0';
-    close(pipeFds[0]);
-    int status = 0;
-    if (waitpid(pid, &status, 0) < 0) return -1;
-    if (WIFEXITED(status)) return WEXITSTATUS(status);
-    return -1;
-}
-#endif
-
 void copyStr(char *dst, size_t dstCap, const char *src) {
     if (!dst || dstCap == 0) return;
     if (!src) {
@@ -368,11 +116,7 @@ bool joinPath(char *dst, size_t dstCap, const char *a, const char *b) {
     }
     memcpy(dst, a, lenA);
     if (needSep) {
-#ifdef _WIN32
-        dst[lenA] = '\\';
-#else
-        dst[lenA] = '/';
-#endif
+        dst[lenA] = SPM_PATH_SEP[0];
     }
     memcpy(dst + lenA + sepLen, b, lenB);
     dst[lenA + sepLen + lenB] = '\0';
@@ -468,93 +212,10 @@ bool isSafeHttpUrl(const char *url) {
     return true;
 }
 
-void ensureDirSingle(const char *path) {
-#ifdef _WIN32
-    _mkdir(path);
-#else
-    mkdir(path, 0755);
-#endif
-}
-
-bool ensureDirRecursive(const char *path) {
-    if (!path || !path[0]) return false;
-    size_t len = strlen(path);
-    char *buf = malloc(len + 1);
-    if (!buf) return false;
-    memcpy(buf, path, len + 1);
-    size_t start = 1;
-#ifdef _WIN32
-    if (len >= 3 && isalpha((unsigned char)buf[0]) && buf[1] == ':' && (buf[2] == '/' || buf[2] == '\\')) start = 3;
-    else if (len >= 2 && (buf[0] == '/' || buf[0] == '\\') && (buf[1] == '/' || buf[1] == '\\')) start = 2;
-    for (char *p = buf + start; *p; p++) {
-        if (*p == '/' || *p == '\\') {
-            char saved = *p;
-            *p = '\0';
-            _mkdir(buf);
-            *p = saved;
-        }
-    }
-    struct stat st;
-    bool ok = (_mkdir(buf) == 0 || errno == EEXIST || (stat(buf, &st) == 0 && S_ISDIR(st.st_mode)));
-#else
-    for (char *p = buf + start; *p; p++) {
-        if (*p == '/') {
-            *p = '\0';
-            mkdir(buf, 0755);
-            *p = '/';
-        }
-    }
-    struct stat st;
-    bool ok = (mkdir(buf, 0755) == 0 || errno == EEXIST || (stat(buf, &st) == 0 && S_ISDIR(st.st_mode)));
-#endif
-    free(buf);
-    return ok;
-}
-
-void removeDirRecursive(const char *dirPath) {
-#ifdef _WIN32
-    char pattern[SPM_PATH_BUF];
-    if (!joinPath(pattern, sizeof(pattern), dirPath, "*")) return;
-    WIN32_FIND_DATAA ffd;
-    HANDLE hFind = FindFirstFileA(pattern, &ffd);
-    if (hFind == INVALID_HANDLE_VALUE) return;
-    do {
-        if (strcmp(ffd.cFileName, ".") == 0 || strcmp(ffd.cFileName, "..") == 0) continue;
-        char fullPath[SPM_PATH_BUF];
-        if (!joinPath(fullPath, sizeof(fullPath), dirPath, ffd.cFileName)) continue;
-        if (ffd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            if (ffd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) _rmdir(fullPath);
-            else removeDirRecursive(fullPath);
-        } else {
-            DeleteFileA(fullPath);
-        }
-    } while (FindNextFileA(hFind, &ffd));
-    FindClose(hFind);
-    _rmdir(dirPath);
-#else
-    DIR *dir = opendir(dirPath);
-    if (!dir) return;
-    struct dirent *entry;
-    while ((entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
-        char fullPath[SPM_PATH_BUF];
-        if (!joinPath(fullPath, sizeof(fullPath), dirPath, entry->d_name)) continue;
-        struct stat st;
-        if (lstat(fullPath, &st) == 0 && S_ISDIR(st.st_mode)) {
-            removeDirRecursive(fullPath);
-        } else {
-            unlink(fullPath);
-        }
-    }
-    closedir(dir);
-    rmdir(dirPath);
-#endif
-}
-
 bool copyFileBinary(const char *srcPath, const char *dstPath) {
-    FILE *in = fopen(srcPath, "rb");
+    FILE *in = spmFopen(srcPath, "rb");
     if (!in) return false;
-    FILE *out = fopen(dstPath, "wb");
+    FILE *out = spmFopen(dstPath, "wb");
     if (!out) {
         fclose(in);
         return false;
@@ -573,42 +234,195 @@ bool copyFileBinary(const char *srcPath, const char *dstPath) {
     return ok;
 }
 
+#ifndef _WIN32
+
+int runSubprocess(char *const argv[], bool quiet) {
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        if (quiet) {
+            int nullFd = open("/dev/null", O_WRONLY);
+            if (nullFd >= 0) {
+                dup2(nullFd, STDOUT_FILENO);
+                dup2(nullFd, STDERR_FILENO);
+                close(nullFd);
+            }
+        }
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    int status = 0;
+    if (waitpid(pid, &status, 0) < 0) return -1;
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    return -1;
+}
+
+int runSubprocessCapture(char *const argv[], char *outBuf, size_t outCap) {
+    if (!argv || !argv[0] || !outBuf || outCap == 0) return -1;
+    outBuf[0] = '\0';
+    int pipeFds[2];
+    if (pipe(pipeFds) != 0) return -1;
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(pipeFds[0]);
+        close(pipeFds[1]);
+        return -1;
+    }
+    if (pid == 0) {
+        close(pipeFds[0]);
+        dup2(pipeFds[1], STDOUT_FILENO);
+        dup2(pipeFds[1], STDERR_FILENO);
+        close(pipeFds[1]);
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(pipeFds[1]);
+    size_t total = 0;
+    ssize_t nr;
+    char chunk[512];
+    while ((nr = read(pipeFds[0], chunk, sizeof(chunk))) > 0) {
+        size_t copyLen = (total + (size_t)nr < outCap) ? (size_t)nr : (outCap - 1 - total);
+        if (copyLen > 0) {
+            memcpy(outBuf + total, chunk, copyLen);
+            total += copyLen;
+        }
+    }
+    outBuf[total] = '\0';
+    close(pipeFds[0]);
+    int status = 0;
+    if (waitpid(pid, &status, 0) < 0) return -1;
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    return -1;
+}
+
+FILE* spmFopen(const char *path, const char *mode) {
+    return fopen(path, mode);
+}
+
+int spmRemove(const char *path) {
+    return remove(path);
+}
+
+bool spmRename(const char *srcPath, const char *dstPath) {
+    return rename(srcPath, dstPath) == 0;
+}
+
+bool spmIsDir(const char *path) {
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+bool spmIsRegularFile(const char *path) {
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+bool spmAccessExec(const char *path) {
+    return access(path, X_OK) == 0;
+}
+
+bool spmFullPath(const char *path, char *outPath, size_t maxLen) {
+    char resolved[SPM_PATH_BUF];
+    if (!realpath(path, resolved)) return false;
+    copyStr(outPath, maxLen, resolved);
+    return true;
+}
+
+bool spmRestrictOwner(const char *path) {
+    return chmod(path, 0600) == 0;
+}
+
+bool spmGetExecutablePath(char *outPath, size_t maxLen) {
+#if defined(__APPLE__)
+    uint32_t sz = (uint32_t)maxLen;
+    return _NSGetExecutablePath(outPath, &sz) == 0;
+#else
+    ssize_t n = readlink("/proc/self/exe", outPath, maxLen - 1);
+    if (n <= 0) return false;
+    outPath[n] = '\0';
+    return true;
+#endif
+}
+
+void spmGetDefaultPrefix(char *outPrefix, size_t maxLen) {
+    const char *home = getenv("HOME");
+    if (!joinPath(outPrefix, maxLen, home ? home : "/usr/local", ".local")) {
+        copyStr(outPrefix, maxLen, "/usr/local");
+    }
+}
+
+void spmGetDefaultCredentialsPath(char *outPath, size_t maxLen) {
+    const char *home = getenv("HOME");
+    if (!joinPath3(outPath, maxLen, home ? home : ".", ".spp", "credentials")) {
+        copyStr(outPath, maxLen, "credentials");
+    }
+}
+
+void spmReadSecretPrompt(const char *prompt, char *outBuf, size_t maxLen) {
+    printf("%s", prompt);
+    fflush(stdout);
+    struct termios oldTerm;
+    struct termios newTerm;
+    bool echoDisabled = false;
+    if (isatty(STDIN_FILENO) != 0 && tcgetattr(STDIN_FILENO, &oldTerm) == 0) {
+        newTerm = oldTerm;
+        newTerm.c_lflag &= ~(tcflag_t)ECHO;
+        if (tcsetattr(STDIN_FILENO, TCSANOW, &newTerm) == 0) {
+            echoDisabled = true;
+        }
+    }
+    if (!fgets(outBuf, (int)maxLen, stdin)) outBuf[0] = '\0';
+    if (echoDisabled) {
+        tcsetattr(STDIN_FILENO, TCSANOW, &oldTerm);
+        printf("\n");
+    }
+    trimNewline(outBuf);
+}
+
+void ensureDirSingle(const char *path) {
+    mkdir(path, 0755);
+}
+
+bool ensureDirRecursive(const char *path) {
+    if (!path || !path[0]) return false;
+    size_t len = strlen(path);
+    char *buf = malloc(len + 1);
+    if (!buf) return false;
+    memcpy(buf, path, len + 1);
+    for (char *p = buf + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            mkdir(buf, 0755);
+            *p = '/';
+        }
+    }
+    struct stat st;
+    bool ok = (mkdir(buf, 0755) == 0 || errno == EEXIST || (stat(buf, &st) == 0 && S_ISDIR(st.st_mode)));
+    free(buf);
+    return ok;
+}
+
+void removeDirRecursive(const char *dirPath) {
+    DIR *dir = opendir(dirPath);
+    if (!dir) return;
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL) {
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+        char fullPath[SPM_PATH_BUF];
+        if (!joinPath(fullPath, sizeof(fullPath), dirPath, entry->d_name)) continue;
+        struct stat st;
+        if (lstat(fullPath, &st) == 0 && S_ISDIR(st.st_mode)) {
+            removeDirRecursive(fullPath);
+        } else {
+            unlink(fullPath);
+        }
+    }
+    closedir(dir);
+    rmdir(dirPath);
+}
+
 bool copyDirRecursive(const char *srcDir, const char *dstDir) {
     if (!ensureDirRecursive(dstDir)) return false;
-#ifdef _WIN32
-    char pattern[SPM_PATH_BUF];
-    if (!joinPath(pattern, sizeof(pattern), srcDir, "*")) return false;
-    WIN32_FIND_DATAA ffd;
-    HANDLE hFind = FindFirstFileA(pattern, &ffd);
-    if (hFind == INVALID_HANDLE_VALUE) return false;
-    bool ok = true;
-    do {
-        if (strcmp(ffd.cFileName, ".") == 0 || strcmp(ffd.cFileName, "..") == 0) continue;
-        if (strcmp(ffd.cFileName, ".git") == 0 || strcmp(ffd.cFileName, "dependencies") == 0) continue;
-        char srcFull[SPM_PATH_BUF];
-        char dstFull[SPM_PATH_BUF];
-        if (!joinPath(srcFull, sizeof(srcFull), srcDir, ffd.cFileName) ||
-            !joinPath(dstFull, sizeof(dstFull), dstDir, ffd.cFileName)) {
-            ok = false;
-            break;
-        }
-        if (ffd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            if (!(ffd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
-                if (!copyDirRecursive(srcFull, dstFull)) {
-                    ok = false;
-                    break;
-                }
-            }
-        } else {
-            if (!copyFileBinary(srcFull, dstFull)) {
-                ok = false;
-                break;
-            }
-        }
-    } while (FindNextFileA(hFind, &ffd));
-    FindClose(hFind);
-    return ok;
-#else
     DIR *dir = opendir(srcDir);
     if (!dir) return false;
     struct dirent *entry;
@@ -640,23 +454,9 @@ bool copyDirRecursive(const char *srcDir, const char *dstDir) {
     }
     closedir(dir);
     return ok;
-#endif
 }
 
 void clearDirectoryContents(const char *dirPath) {
-#ifdef _WIN32
-    char pattern[SPM_PATH_BUF];
-    if (!joinPath(pattern, sizeof(pattern), dirPath, "*")) return;
-    WIN32_FIND_DATAA ffd;
-    HANDLE hFind = FindFirstFileA(pattern, &ffd);
-    if (hFind == INVALID_HANDLE_VALUE) return;
-    char fullPath[SPM_PATH_BUF];
-    do {
-        if (strcmp(ffd.cFileName, ".") == 0 || strcmp(ffd.cFileName, "..") == 0) continue;
-        if (joinPath(fullPath, sizeof(fullPath), dirPath, ffd.cFileName)) remove(fullPath);
-    } while (FindNextFileA(hFind, &ffd));
-    FindClose(hFind);
-#else
     DIR *dir = opendir(dirPath);
     if (!dir) return;
     struct dirent *entry;
@@ -666,24 +466,38 @@ void clearDirectoryContents(const char *dirPath) {
         if (joinPath(fullPath, sizeof(fullPath), dirPath, entry->d_name)) remove(fullPath);
     }
     closedir(dir);
-#endif
+}
+
+bool spmCollectSppFiles(const char *dirPath, char ***outFiles, int *outCount) {
+    *outFiles = NULL;
+    *outCount = 0;
+    DIR *dir = opendir(dirPath);
+    if (!dir) return false;
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL) {
+        size_t len = strlen(entry->d_name);
+        if (len >= 4 && strcmp(entry->d_name + len - 4, ".spp") == 0) {
+            char fullPath[SPM_PATH_BUF];
+            if (joinPath(fullPath, sizeof(fullPath), dirPath, entry->d_name)) {
+                char **grown = realloc(*outFiles, (size_t)(*outCount + 1) * sizeof(char*));
+                if (grown) {
+                    *outFiles = grown;
+                    (*outFiles)[(*outCount)++] = strdup(fullPath);
+                }
+            }
+        }
+    }
+    closedir(dir);
+    return true;
 }
 
 long long nowMillis(void) {
-#ifdef _WIN32
-    LARGE_INTEGER freq;
-    LARGE_INTEGER counter;
-    QueryPerformanceFrequency(&freq);
-    QueryPerformanceCounter(&counter);
-    long long sec = counter.QuadPart / freq.QuadPart;
-    long long rem = counter.QuadPart % freq.QuadPart;
-    return sec * 1000LL + (rem * 1000LL) / freq.QuadPart;
-#else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (long long)ts.tv_sec * 1000LL + (long long)(ts.tv_nsec / 1000000L);
-#endif
 }
+
+#endif
 
 typedef struct {
     uint32_t state[8];
@@ -819,7 +633,7 @@ static void sha256Final(Sha256Context *ctx, uint8_t digest[32]) {
 }
 
 bool computeFileSha256(const char *filePath, char outHex[80]) {
-    FILE *f = fopen(filePath, "rb");
+    FILE *f = spmFopen(filePath, "rb");
     if (!f) return false;
     Sha256Context ctx;
     sha256Init(&ctx);

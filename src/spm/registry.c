@@ -91,7 +91,7 @@ static bool downloadWithHeaders(const char *url, const char *outArchive, const c
 
 static void parseResponseHeader(const char *headerFile, const char *targetHeader, char *outVal, size_t maxLen) {
     outVal[0] = '\0';
-    FILE *f = fopen(headerFile, "r");
+    FILE *f = spmFopen(headerFile, "r");
     if (!f) return;
     char line[512];
     size_t hlen = strlen(targetHeader);
@@ -183,15 +183,15 @@ static bool installArchivePackage(
     }
 
     if (!downloadWithHeaders(url, tmpArchive, tmpHeaders)) {
-        remove(tmpArchive);
-        remove(tmpHeaders);
+        spmRemove(tmpArchive);
+        spmRemove(tmpHeaders);
         logOut(LogFatal, "failed downloading '%s'", url);
         return false;
     }
 
     if (!computeFileSha256(tmpArchive, outChecksum)) {
-        remove(tmpArchive);
-        remove(tmpHeaders);
+        spmRemove(tmpArchive);
+        spmRemove(tmpHeaders);
         logOut(LogFatal, "checksum computation failed");
         return false;
     }
@@ -206,32 +206,32 @@ static bool installArchivePackage(
             snprintf(normalizedServer, sizeof(normalizedServer), "sha256:%s", serverChecksum);
         }
         if (strcmp(outChecksum, normalizedServer) != 0) {
-            remove(tmpArchive);
-            remove(tmpHeaders);
+            spmRemove(tmpArchive);
+            spmRemove(tmpHeaders);
             logOut(LogFatal, "archive checksum mismatch against registry header");
             return false;
         }
     }
 
     if (expectedChecksum && expectedChecksum[0] && strcmp(outChecksum, expectedChecksum) != 0) {
-        remove(tmpArchive);
-        remove(tmpHeaders);
+        spmRemove(tmpArchive);
+        spmRemove(tmpHeaders);
         logOut(LogFatal, "lockfile checksum mismatch for '%s'", url);
         return false;
     }
 
     bool stripTop = false;
     if (!inspectArchiveLayout(tmpArchive, &stripTop)) {
-        remove(tmpArchive);
-        remove(tmpHeaders);
+        spmRemove(tmpArchive);
+        spmRemove(tmpHeaders);
         logOut(LogFatal, "archive validation failed for '%s'", url);
         return false;
     }
 
     removeDirRecursive(tmpStage);
     if (!ensureDirRecursive(tmpStage)) {
-        remove(tmpArchive);
-        remove(tmpHeaders);
+        spmRemove(tmpArchive);
+        spmRemove(tmpHeaders);
         return false;
     }
 
@@ -243,8 +243,8 @@ static bool installArchivePackage(
         char *tarArgs[] = { "tar", "-xf", tmpArchive, "-C", tmpStage, NULL };
         tarRc = runSubprocess(tarArgs, !shouldShowSubprocessOutput());
     }
-    remove(tmpArchive);
-    remove(tmpHeaders);
+    spmRemove(tmpArchive);
+    spmRemove(tmpHeaders);
 
     if (tarRc != 0) {
         removeDirRecursive(tmpStage);
@@ -283,7 +283,7 @@ static bool installArchivePackage(
         return false;
     }
     removeDirRecursive(finalDir);
-    if (rename(tmpStage, finalDir) != 0) {
+    if (!spmRename(tmpStage, finalDir)) {
         bool copied = copyDirRecursive(tmpStage, finalDir);
         removeDirRecursive(tmpStage);
         if (!copied) {
@@ -620,25 +620,11 @@ int cmdUpdate(SpmConfig *cfg) {
     return cmdInstall(cfg, 3, fakeArgv);
 }
 
-static void getCredentialsPath(char *outPath, size_t maxLen) {
-#ifdef _WIN32
-    const char *localApp = getenv("LOCALAPPDATA");
-    if (!joinPath3(outPath, maxLen, localApp ? localApp : ".", "spp", "credentials")) {
-        copyStr(outPath, maxLen, "credentials");
-    }
-#else
-    const char *home = getenv("HOME");
-    if (!joinPath3(outPath, maxLen, home ? home : ".", ".spp", "credentials")) {
-        copyStr(outPath, maxLen, "credentials");
-    }
-#endif
-}
-
 static bool loadSavedToken(char *outToken, size_t maxLen) {
     outToken[0] = '\0';
     char credPath[SPM_PATH_BUF];
-    getCredentialsPath(credPath, sizeof(credPath));
-    FILE *f = fopen(credPath, "r");
+    spmGetDefaultCredentialsPath(credPath, sizeof(credPath));
+    FILE *f = spmFopen(credPath, "r");
     if (!f) return false;
     char line[1024];
     long long expiresAt = 0;
@@ -661,7 +647,7 @@ static bool loadSavedToken(char *outToken, size_t maxLen) {
 
 static bool saveToken(const char *token, long long expiresAt) {
     char credPath[SPM_PATH_BUF];
-    getCredentialsPath(credPath, sizeof(credPath));
+    spmGetDefaultCredentialsPath(credPath, sizeof(credPath));
     char dirCopy[SPM_PATH_BUF];
     copyStr(dirCopy, sizeof(dirCopy), credPath);
     char *sep = strrchr(dirCopy, '/');
@@ -671,49 +657,14 @@ static bool saveToken(const char *token, long long expiresAt) {
         *sep = '\0';
         ensureDirRecursive(dirCopy);
     }
-    FILE *f = fopen(credPath, "w");
+    FILE *f = spmFopen(credPath, "w");
     if (!f) return false;
     fprintf(f, "token=%s\nexpiresAt=%lld\n", token, expiresAt);
     fclose(f);
-#ifndef _WIN32
-    if (chmod(credPath, 0600) != 0) {
+    if (!spmRestrictOwner(credPath)) {
         logOut(LogWarn, "could not restrict permissions on '%s'", credPath);
     }
-#endif
     return true;
-}
-
-static void readSecretPrompt(const char *prompt, char *outBuf, size_t maxLen) {
-    printf("%s", prompt);
-    fflush(stdout);
-#ifdef _WIN32
-    HANDLE hIn = GetStdHandle(STD_INPUT_HANDLE);
-    DWORD mode = 0;
-    bool hasConsole = GetConsoleMode(hIn, &mode) != 0;
-    if (hasConsole) SetConsoleMode(hIn, mode & ~ENABLE_ECHO_INPUT);
-    if (!fgets(outBuf, (int)maxLen, stdin)) outBuf[0] = '\0';
-    if (hasConsole) {
-        SetConsoleMode(hIn, mode);
-        printf("\n");
-    }
-#else
-    struct termios oldTerm;
-    struct termios newTerm;
-    bool echoDisabled = false;
-    if (isatty(STDIN_FILENO) != 0 && tcgetattr(STDIN_FILENO, &oldTerm) == 0) {
-        newTerm = oldTerm;
-        newTerm.c_lflag &= ~(tcflag_t)ECHO;
-        if (tcsetattr(STDIN_FILENO, TCSANOW, &newTerm) == 0) {
-            echoDisabled = true;
-        }
-    }
-    if (!fgets(outBuf, (int)maxLen, stdin)) outBuf[0] = '\0';
-    if (echoDisabled) {
-        tcsetattr(STDIN_FILENO, TCSANOW, &oldTerm);
-        printf("\n");
-    }
-#endif
-    trimNewline(outBuf);
 }
 
 static bool extractJsonStringField(const char *json, const char *field, char *outVal, size_t maxLen) {
@@ -763,7 +714,7 @@ static bool performLogin(const char *siteBase, char *outToken, size_t tokenMax) 
     if (envPass && envPass[0]) {
         copyStr(password, sizeof(password), envPass);
     } else {
-        readSecretPrompt("spi admin password: ", password, sizeof(password));
+        spmReadSecretPrompt("spi admin password: ", password, sizeof(password));
     }
     if (password[0] == '\0') {
         logOut(LogFatal, "empty password");
@@ -777,7 +728,7 @@ static bool performLogin(const char *siteBase, char *outToken, size_t tokenMax) 
     char bodyFile[] = ".spm_login_req.tmp";
     char respFile[] = ".spm_login_res.tmp";
 
-    FILE *bf = fopen(bodyFile, "w");
+    FILE *bf = spmFopen(bodyFile, "w");
     if (!bf) return false;
     fputs("{\"password\":\"", bf);
     for (size_t i = 0; password[i]; i++) {
@@ -807,21 +758,21 @@ static bool performLogin(const char *siteBase, char *outToken, size_t tokenMax) 
         NULL
     };
     int rc = runSubprocess(curlArgs, !shouldShowSubprocessOutput());
-    remove(bodyFile);
+    spmRemove(bodyFile);
     if (rc != 0) {
-        remove(respFile);
+        spmRemove(respFile);
         logOut(LogFatal, "login failed");
         return false;
     }
 
-    FILE *rf = fopen(respFile, "r");
+    FILE *rf = spmFopen(respFile, "r");
     char respBuf[2048] = "";
     if (rf) {
         size_t nr = fread(respBuf, 1, sizeof(respBuf) - 1, rf);
         respBuf[nr] = '\0';
         fclose(rf);
     }
-    remove(respFile);
+    spmRemove(respFile);
 
     if (!extractJsonStringField(respBuf, "token", outToken, tokenMax)) {
         logOut(LogFatal, "invalid login response from registry");
@@ -897,7 +848,7 @@ int cmdPush(SpmConfig *cfg) {
 
     char checksum[80];
     if (!computeFileSha256(archiveName, checksum)) {
-        remove(archiveName);
+        spmRemove(archiveName);
         logOut(LogFatal, "failed hashing '%s'", archiveName);
         return 1;
     }
@@ -907,7 +858,7 @@ int cmdPush(SpmConfig *cfg) {
     char token[1024] = "";
     if (!loadSavedToken(token, sizeof(token))) {
         if (!performLogin(siteBase, token, sizeof(token))) {
-            remove(archiveName);
+            spmRemove(archiveName);
             return 1;
         }
     }
@@ -953,25 +904,25 @@ int cmdPush(SpmConfig *cfg) {
         int httpCode = atoi(codeOut);
 
         if (rc == 0 && (httpCode == 200 || httpCode == 201)) {
-            remove(".spm_push_res.tmp");
-            remove(archiveName);
+            spmRemove(".spm_push_res.tmp");
+            spmRemove(archiveName);
             logOut(LogInfo, "pushed '%s' (%s) %s", man.name, man.version, checksum);
             return 0;
         }
         if (httpCode == 401 && attempt == 0) {
-            remove(".spm_push_res.tmp");
+            spmRemove(".spm_push_res.tmp");
             logOut(LogWarn, "saved session expired, re-authenticating");
             if (!performLogin(siteBase, token, sizeof(token))) {
-                remove(archiveName);
+                spmRemove(archiveName);
                 return 1;
             }
             continue;
         }
-        remove(".spm_push_res.tmp");
-        remove(archiveName);
+        spmRemove(".spm_push_res.tmp");
+        spmRemove(archiveName);
         logOut(LogFatal, "push failed with http status %d", httpCode);
         return 1;
     }
-    remove(archiveName);
+    spmRemove(archiveName);
     return 1;
 }

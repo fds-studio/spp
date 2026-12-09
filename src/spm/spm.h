@@ -12,6 +12,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <aclapi.h>
 #include <direct.h>
 #include <io.h>
 #else
@@ -51,12 +52,15 @@
 #endif
 
 #ifdef _WIN32
-#ifndef S_ISREG
-#define S_ISREG(m) (((m) & _S_IFMT) == _S_IFREG)
-#endif
-#ifndef S_ISDIR
-#define S_ISDIR(m) (((m) & _S_IFMT) == _S_IFDIR)
-#endif
+#define SPM_EXE_EXT ".exe"
+#define SPM_RUN_PREFIX ""
+#define SPM_PATH_SEP "\\"
+#define SPM_ENV_PATH_DELIM ";"
+#else
+#define SPM_EXE_EXT ""
+#define SPM_RUN_PREFIX "./"
+#define SPM_PATH_SEP "/"
+#define SPM_ENV_PATH_DELIM ":"
 #endif
 
 #define SPM_MAX_ENTRIES 64
@@ -143,6 +147,20 @@ void argListPush(ArgList *list, const char *arg);
 void argListFree(ArgList *list);
 int runSubprocess(char *const argv[], bool quiet);
 int runSubprocessCapture(char *const argv[], char *outBuf, size_t outCap);
+
+FILE* spmFopen(const char *path, const char *mode);
+int spmRemove(const char *path);
+bool spmRename(const char *srcPath, const char *dstPath);
+bool spmIsDir(const char *path);
+bool spmIsRegularFile(const char *path);
+bool spmAccessExec(const char *path);
+bool spmFullPath(const char *path, char *outPath, size_t maxLen);
+bool spmRestrictOwner(const char *path);
+bool spmGetExecutablePath(char *outPath, size_t maxLen);
+void spmGetDefaultPrefix(char *outPrefix, size_t maxLen);
+void spmGetDefaultCredentialsPath(char *outPath, size_t maxLen);
+void spmReadSecretPrompt(const char *prompt, char *outBuf, size_t maxLen);
+bool spmCollectSppFiles(const char *dirPath, char ***outFiles, int *outCount);
 
 void copyStr(char *dst, size_t dstCap, const char *src);
 bool joinPath(char *dst, size_t dstCap, const char *a, const char *b);
