@@ -30,8 +30,8 @@ echo "Compiling sppc..."
 gcc -std=c99 -O2 -Wall -Wextra -Werror -Isrc/modules src/main.c src/modules/*.c $ASM_OBJ -o sppc -lm
 
 echo "Compiling spm..."
-if [ -f "src/spm/spm.c" ]; then
-    gcc -std=c99 -O2 -Wall -Wextra src/spm/spm.c -o spm
+if [ -f "src/spm/main.c" ]; then
+    gcc -std=c99 -O2 -Wall -Wextra -Werror src/spm/main.c src/spm/util.c src/spm/config.c src/spm/registry.c src/spm/build.c -o spm -lm
 else
     echo "error: spm source not found"
     exit 1

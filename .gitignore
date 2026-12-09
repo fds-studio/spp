@@ -68,3 +68,4 @@ SDK/
 !tests
 src/tests
 !tests/test.spp
+old/
