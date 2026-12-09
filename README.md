@@ -6,10 +6,12 @@ S++ is a lightweight source-to-source compiling programming language targeting C
 
 ### Dependencies
 
-* `gcc`
+* `gcc` or `clang`
 * `libc`
-* `git` (optional)
 * `tar` (optional)
+* `curl` (optional)
+
+Last 2 may be needed for package manager to work.
 
 ### Installing
 
@@ -17,17 +19,20 @@ S++ is a lightweight source-to-source compiling programming language targeting C
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/bundesentwicklungsstudio/sppc.git
-   cd sppc
+   git clone https://github.com/fds-studio/spp.git
+   cd spp
    ```
 2. Run the installation script as root (`gcc` and a POSIX environment are required):
    ```bash
    chmod +x install.sh
-   # installing to /usr requires sudo
-   # check install.sh source if you want
+   # writing to /usr requires sudo
    sudo ./install.sh
    ```
    This compiles `sppc` and `spm`, installs them to `/usr/local/bin`, and copies the standard library to `/usr/local/lib/spp/lib`.
+
+#### Pre-compiled
+
+Download the S++ Development Kit on [GitHub Releases](<https://github.com/fds-studio/spp/releases>) page.
 
 ### Executing program
 
@@ -53,8 +58,9 @@ S++ is a lightweight source-to-source compiling programming language targeting C
 2. Build and run the project:
    ```bash
    spm build
-   ./src/SPPOutput/main
+   ./src/SPPOutput/project
    ```
+   > Replace *"project"* with your project name, which you created on `spm init`.
 
 #### Option 3: Interactive REPL
 Launch the interactive S++ shell to evaluate expressions and statements line by line:

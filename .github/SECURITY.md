@@ -4,7 +4,9 @@
 
 | Version | State |
 | ------- | ----- |
-| v1.0.0 | Full support |
+| v1.2.x.x | Full support |
+| v1.1.x.x | End-of-life |
+| v1.0.x.x | End-of-life |
 
 ## Reporting a Vulnerability
 

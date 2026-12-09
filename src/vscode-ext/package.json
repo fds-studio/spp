@@ -3,11 +3,11 @@
   "displayName": "S++ Kit",
   "description": "Language support, diagnostics, formatter, and SPM integration for S++",
   "version": "1.0.0",
-  "publisher": "bundesentwicklungsstudio",
+  "publisher": "fds-studio",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
-    "url": "https://github.com/bundesentwicklungsstudio/sppc"
+    "url": "https://github.com/fds-studio/spp"
   },
   "engines": {
     "vscode": "^1.75.0"

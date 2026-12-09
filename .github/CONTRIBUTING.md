@@ -16,15 +16,15 @@ Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
 
 Before opening a pull request, make sure your changes meet these requirements:
 
-1. `sppc` itself must compile cleanly under C99 with strict warnings enabled:
-   ```bash
-   gcc -std=c99 -Wall -Wextra -Isrc/modules src/main.c src/modules/*.c -o sppc
-   ```
+1. `sppc` itself must compile cleanly under C99 with strict warnings enabled.
+
 2. Your compiled `sppc` binary must compile and run `tests/test.spp` without any errors:
    ```bash
    sppc tests/test.spp -o output --allow-foreign && ./output
    ```
+
 3. If your PR introduces a new syntax feature or language behavior, you must add test cases covering it to `tests/test.spp`.
+
 4. Keep changes focused and match the formatting and conventions of the surrounding C99 code.
 
 ## AI-Assisted Contributions
