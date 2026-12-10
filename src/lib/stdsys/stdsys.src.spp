@@ -1,0 +1,11 @@
+declare function getEnv(str name) -> str { return sppStdSysGetEnv(name); }
+declare function setEnv(str name, str val) -> bool { return sppStdSysSetEnv(name, val); }
+declare function rmEnv(str name) -> bool { return sppStdSysRmEnv(name); }
+declare function listEnv() { return sppStdSysListEnv(); }
+declare function getPlatform() -> str { return sppStdSysGetPlatform(); }
+declare function getArch() -> str { return sppStdSysGetArch(); }
+declare function cpuCount() -> int { return sppStdSysCpuCount(); }
+declare function getHomeDir() -> str { return sppStdSysGetHomeDir(); }
+declare function getTempDir() -> str { return sppStdSysGetTempDir(); }
+declare function getArgs() -> array { return sppStdSysGetArgs(); }
+declare function exit(int code) { sppStdSysExit(code); }

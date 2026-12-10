@@ -1,0 +1,11 @@
+declare function parse(str src) { return sppStdTomlParse(src); }
+declare function parseFile(str path) { return sppStdTomlParse(readfs(path, 0:EOF)); }
+declare function stringify(var tbl) -> str { return sppStdTomlStringify(tbl); }
+declare function hasKey(var tbl, str key) -> bool { return sppStdStructHasKey(tbl, key); }
+declare function keys(var tbl) -> array { return sppStdStructKeys(tbl); }
+declare function getStr(var tbl, str key) -> str { return sppStructGet(tbl, key); }
+declare function getInt(var tbl, str key) -> int { return sppStructGet(tbl, key); }
+declare function getFloat(var tbl, str key) -> float { return sppStructGet(tbl, key); }
+declare function getBool(var tbl, str key) -> bool { return sppStructGet(tbl, key); }
+declare function getTable(var tbl, str key) { return sppStructGet(tbl, key); }
+declare function getArr(var tbl, str key) -> array { return sppStructGet(tbl, key); }

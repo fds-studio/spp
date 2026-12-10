@@ -1,0 +1,26 @@
+declare function seed(int val) { sppStdRandSeed(val); }
+declare function seedAuto() { sppStdRandSeedAuto(); }
+declare function randInt(int min, int max) -> int { return sppStdRandInt(min, max); }
+declare function randFloat() -> float { return sppStdRandFloat(); }
+declare function randFloatRange(float min, float max) -> float {
+    return min + (sppStdRandFloat() * (max - min));
+}
+declare function randBool() -> bool { return sppStdRandInt(0, 1) == 1; }
+declare function chance(float prob) -> bool { return sppStdRandFloat() < prob; }
+declare function shuffle(array arr) -> array {
+    declare array copy = arr:clone();
+    declare int count = copy:length();
+    for (declare int i = count - 1, i > 0, i--) {
+        declare int j = sppStdRandInt(0, i);
+        declare var tmp: undef = copy[i];
+        copy[i] = copy[j];
+        copy[j] = tmp;
+    }
+    return copy;
+}
+declare function choice(array arr) {
+    declare int count = arr:length();
+    if (count == 0) { return nil; }
+    return arr[sppStdRandInt(0, count - 1)];
+}
+declare function randBytes(int count) -> array { return sppStdRandBytes(count); }

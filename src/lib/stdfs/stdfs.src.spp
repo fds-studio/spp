@@ -1,0 +1,55 @@
+declare function exists(str path) -> bool { return sppStdFsExists(path); }
+declare function isFile(str path) -> bool { return sppStdFsIsFile(path); }
+declare function isDir(str path) -> bool { return sppStdFsIsDir(path); }
+declare function fileSize(str path) -> int { return sppStdFsFileSize(path); }
+declare function modifiedTime(str path) -> int { return sppStdFsModTime(path); }
+declare function listDir(str path) -> array { return sppStdFsListDir(path); }
+declare function mkDir(str path) -> bool { return sppStdFsMkDir(path); }
+declare function mkDirAll(str path) -> bool { return sppStdFsMkDirAll(path); }
+declare function rmDir(str path) -> bool { return sppStdFsRmDir(path); }
+declare function rmDirAll(str path) -> bool { return sppStdFsRmDirAll(path); }
+declare function getCwd() -> str { return sppStdFsGetCwd(); }
+declare function setCwd(str path) -> bool { return sppStdFsSetCwd(path); }
+declare function rmFile(str path) -> bool { return sppStdFsRmFile(path); }
+declare function cpFile(str src, str dst) -> bool { return sppStdFsCpFile(src, dst); }
+declare function mvFile(str src, str dst) -> bool { return sppStdFsMv(src, dst); }
+declare function mvDir(str src, str dst) -> bool { return sppStdFsMv(src, dst); }
+
+declare function join(str a, str b) -> str {
+    declare int alen = a:length();
+    if (alen == 0) { return b; }
+    if (a:getFromIndex(-1) == "/") { return a + b; }
+    return a + "/" + b;
+}
+
+declare function fileName(str path) -> str {
+    declare array parts = path:split("/");
+    declare int count = parts:length();
+    if (count == 0) { return path; }
+    return parts[count - 1];
+}
+
+declare function parent(str path) -> str {
+    declare str fname = fileName(path);
+    declare int plen = path:length();
+    declare int flen = fname:length();
+    if (plen <= flen + 1) { return "."; }
+    return path:getFromIndex(0:(plen - flen - 2));
+}
+
+declare function ext(str path) -> str {
+    declare str fname = fileName(path);
+    declare int dotPos = fname:getIndexFromElement(".");
+    if (dotPos < 0) { return ""; }
+    return fname:getFromIndex((dotPos + 1):EOF);
+}
+
+declare function stem(str path) -> str {
+    declare str fname = fileName(path);
+    declare int dotPos = fname:getIndexFromElement(".");
+    if (dotPos <= 0) { return fname; }
+    return fname:getFromIndex(0:(dotPos - 1));
+}
+
+declare function normalize(str path) -> str { return sppStdFsNormalize(path); }
+declare function absPath(str path) -> str { return sppStdFsAbsPath(path); }

@@ -1,0 +1,12 @@
+declare int SIGTERM = 15;
+declare int SIGKILL = 9;
+declare int SIGINT = 2;
+
+declare function exec(str cmd) -> int { return sppStdProcExec(cmd); }
+declare function execCapture(str cmd) -> str { return sppStdProcExecCapture(cmd); }
+declare function spawn(str bin, array args) -> int { return sppStdProcSpawn(bin, args); }
+declare function wait(int pid) -> int { return sppStdProcWait(pid); }
+declare function isAlive(int pid) -> bool { return sppStdProcIsAlive(pid); }
+declare function kill(int pid, int signal) -> bool { return sppStdProcKill(pid, signal); }
+declare function pid() -> int { return sppStdProcPid(); }
+declare function execWithEnv(str cmd, var envMap) -> int { return sppStdProcExecWithEnv(cmd, envMap); }

@@ -1,0 +1,27 @@
+declare function parse(str src) { return sppStdJsonParse(src); }
+declare function stringify(var val) -> str { return sppStdJsonStringify(val, 0); }
+declare function stringifyPretty(var val, int indent) -> str { return sppStdJsonStringify(val, indent); }
+declare function parseFile(str path) { return sppStdJsonParse(readfs(path, 0:EOF)); }
+declare function hasKey(var val, str key) -> bool { return sppStdStructHasKey(val, key); }
+declare function typeOf(var val) -> str { return sppStdValTypeOf(val); }
+declare function keys(var val) -> array { return sppStdStructKeys(val); }
+declare function len(var val) -> int {
+    declare str kind = sppStdValTypeOf(val);
+    if (kind == "array") { return val:length(); }
+    if (kind == "object") { return sppStdStructKeys(val):length(); }
+    if (kind == "string") { return val:length(); }
+    return 0;
+}
+declare function getStr(var val, str key) -> str { return sppStructGet(val, key); }
+declare function getInt(var val, str key) -> int { return sppStructGet(val, key); }
+declare function getFloat(var val, str key) -> float { return sppStructGet(val, key); }
+declare function getBool(var val, str key) -> bool { return sppStructGet(val, key); }
+declare function getObj(var val, str key) { return sppStructGet(val, key); }
+declare function getArr(var val, str key) -> array { return sppStructGet(val, key); }
+declare function at(array arr, int index) { return arr[index]; }
+declare function newObj() { return sppStructCreate(); }
+declare function newArr() -> array { return []; }
+declare function setStr(var val, str key, str strVal) { sppStructSet(val, key, strVal); }
+declare function setInt(var val, str key, int intVal) { sppStructSet(val, key, intVal); }
+declare function setBool(var val, str key, bool boolVal) { sppStructSet(val, key, boolVal); }
+declare function push(array arr, var item) { arr:amend(item); }

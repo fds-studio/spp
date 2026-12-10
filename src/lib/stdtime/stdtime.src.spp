@@ -1,0 +1,11 @@
+declare function nowUnix() -> int { return sppStdTimeNowUnix(); }
+declare function nowMilli() -> int { return sppStdTimeNowMilli(); }
+declare function nowNano() -> int { return sppStdTimeNowNano(); }
+declare function monotonicNano() -> int { return sppStdTimeMonotonicNano(); }
+declare function sleep(int ms) { sppStdTimeSleep(ms); }
+declare function sleepMicro(int us) { sppStdTimeSleepMicro(us); }
+declare function elapsed(int startMilli) -> int { return sppStdTimeNowMilli() - startMilli; }
+declare function elapsedNano(int startNano) -> int { return sppStdTimeMonotonicNano() - startNano; }
+declare function formatUtc(int unixSec, str fmt) -> str { return sppStdTimeFormatUtc(unixSec, fmt); }
+declare function formatLocal(int unixSec, str fmt) -> str { return sppStdTimeFormatLocal(unixSec, fmt); }
+declare function parseIso(str isoStr) -> int { return sppStdTimeParseIso(isoStr); }
