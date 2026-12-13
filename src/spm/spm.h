@@ -144,6 +144,19 @@ typedef struct {
     int libCount;
 } ResolvedGraph;
 
+typedef struct {
+    char pattern[256];
+    bool negated;
+    bool dirOnly;
+    bool anchored;
+} IgnoreRule;
+
+typedef struct {
+    IgnoreRule *rules;
+    int count;
+    int capacity;
+} IgnoreList;
+
 SpmLogLevel effectiveLogLevel(void);
 bool shouldShowSubprocessOutput(void);
 void logOut(SpmLogLevel level, const char *fmt, ...);
@@ -168,9 +181,14 @@ void spmGetDefaultCredentialsPath(char *outPath, size_t maxLen);
 void spmReadSecretPrompt(const char *prompt, char *outBuf, size_t maxLen);
 bool spmCollectSppFiles(const char *dirPath, char ***outFiles, int *outCount);
 
+void loadSpmIgnore(const char *dirPath, IgnoreList *outList);
+void freeIgnoreList(IgnoreList *list);
+bool isPathIgnored(const IgnoreList *list, const char *relPath, const char *entryName, bool isDir);
+
 void copyStr(char *dst, size_t dstCap, const char *src);
 bool joinPath(char *dst, size_t dstCap, const char *a, const char *b);
 bool joinPath3(char *dst, size_t dstCap, const char *a, const char *b, const char *c);
+bool joinRelPath(char *dst, size_t dstCap, const char *relPrefix, const char *name);
 void trimNewline(char *str);
 bool startsWithIgnoreCase(const char *str, const char *prefix, size_t prefixLen);
 bool isIdentifierChars(const char *str);
@@ -186,6 +204,7 @@ bool ensureDirRecursive(const char *path);
 void removeDirRecursive(const char *dirPath);
 bool copyFileBinary(const char *srcPath, const char *dstPath);
 bool copyDirRecursive(const char *srcDir, const char *dstDir);
+bool copyDirFiltered(const char *srcDir, const char *dstDir, const char *relPrefix, const IgnoreList *ignores);
 void clearDirectoryContents(const char *dirPath);
 long long nowMillis(void);
 

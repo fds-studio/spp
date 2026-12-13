@@ -138,6 +138,23 @@ bool joinPath3(char *dst, size_t dstCap, const char *a, const char *b, const cha
     return joinPath(dst, dstCap, step, c);
 }
 
+bool joinRelPath(char *dst, size_t dstCap, const char *relPrefix, const char *name) {
+    if (!dst || dstCap == 0 || !name) return false;
+    if (!relPrefix || relPrefix[0] == '\0') {
+        if (strlen(name) >= dstCap) return false;
+        copyStr(dst, dstCap, name);
+        return true;
+    }
+    size_t lenA = strlen(relPrefix);
+    size_t lenB = strlen(name);
+    if (lenA + 1u + lenB >= dstCap) return false;
+    memcpy(dst, relPrefix, lenA);
+    dst[lenA] = '/';
+    memcpy(dst + lenA + 1u, name, lenB);
+    dst[lenA + 1u + lenB] = '\0';
+    return true;
+}
+
 void trimNewline(char *str) {
     size_t len = strlen(str);
     while (len > 0 && (str[len - 1] == '\n' || str[len - 1] == '\r')) {
@@ -218,6 +235,133 @@ bool isSafeHttpUrl(const char *url) {
     return true;
 }
 
+static bool globMatchPath(const char *pat, const char *str) {
+    while (*pat != '\0') {
+        if (pat[0] == '*' && pat[1] == '*') {
+            if (pat[2] == '\0') return true;
+            if (pat[2] == '/') {
+                if (globMatchPath(pat + 3, str)) return true;
+                const char *cur = str;
+                while (*cur != '\0') {
+                    if (*cur == '/' && globMatchPath(pat + 3, cur + 1)) return true;
+                    cur++;
+                }
+                return false;
+            }
+        }
+        if (pat[0] == '*') {
+            const char *cur = str;
+            while (true) {
+                if (globMatchPath(pat + 1, cur)) return true;
+                if (*cur == '\0' || *cur == '/') break;
+                cur++;
+            }
+            return false;
+        }
+        if (pat[0] == '?') {
+            if (*str == '\0' || *str == '/') return false;
+            pat++;
+            str++;
+            continue;
+        }
+        if (*pat != *str) return false;
+        pat++;
+        str++;
+    }
+    return *str == '\0';
+}
+
+static void addIgnoreRule(IgnoreList *list, const IgnoreRule *rule) {
+    if (list->count >= list->capacity) {
+        int nextCap = list->capacity == 0 ? 32 : list->capacity * 2;
+        IgnoreRule *grown = realloc(list->rules, (size_t)nextCap * sizeof(IgnoreRule));
+        if (!grown) return;
+        list->rules = grown;
+        list->capacity = nextCap;
+    }
+    list->rules[list->count++] = *rule;
+}
+
+void loadSpmIgnore(const char *dirPath, IgnoreList *outList) {
+    memset(outList, 0, sizeof(IgnoreList));
+    char ignorePath[SPM_PATH_BUF];
+    if (!joinPath(ignorePath, sizeof(ignorePath), dirPath, ".spmignore")) return;
+    FILE *f = spmFopen(ignorePath, "r");
+    if (!f) return;
+
+    char line[512];
+    while (fgets(line, sizeof(line), f)) {
+        trimNewline(line);
+        size_t len = strlen(line);
+        while (len > 0 && (line[len - 1] == ' ' || line[len - 1] == '\t')) {
+            if (len >= 2 && line[len - 2] == '\\') break;
+            line[--len] = '\0';
+        }
+        if (len == 0 || line[0] == '#') continue;
+
+        const char *cursor = line;
+        IgnoreRule rule;
+        memset(&rule, 0, sizeof(rule));
+
+        if (cursor[0] == '!') {
+            rule.negated = true;
+            cursor++;
+        } else if (cursor[0] == '\\' && (cursor[1] == '#' || cursor[1] == '!')) {
+            cursor++;
+        }
+
+        if (cursor[0] == '/') {
+            rule.anchored = true;
+            cursor++;
+        }
+
+        size_t patLen = strlen(cursor);
+        while (patLen > 0 && cursor[patLen - 1] == '/') {
+            rule.dirOnly = true;
+            patLen--;
+        }
+        if (patLen == 0 || patLen >= sizeof(rule.pattern)) continue;
+
+        memcpy(rule.pattern, cursor, patLen);
+        rule.pattern[patLen] = '\0';
+
+        if (!rule.anchored && strchr(rule.pattern, '/') != NULL) {
+            rule.anchored = true;
+        }
+        addIgnoreRule(outList, &rule);
+    }
+    fclose(f);
+}
+
+void freeIgnoreList(IgnoreList *list) {
+    free(list->rules);
+    list->rules = NULL;
+    list->count = 0;
+    list->capacity = 0;
+}
+
+bool isPathIgnored(const IgnoreList *list, const char *relPath, const char *entryName, bool isDir) {
+    if (strcmp(entryName, ".git") == 0 ||
+        strcmp(entryName, "dependencies") == 0 ||
+        strcmp(entryName, ".spmignore") == 0) {
+        return true;
+    }
+    if (!list || list->count == 0) return false;
+
+    bool ignored = false;
+    for (int i = 0; i < list->count; i++) {
+        const IgnoreRule *rule = &list->rules[i];
+        if (rule->dirOnly && !isDir) continue;
+        bool matched = rule->anchored
+            ? globMatchPath(rule->pattern, relPath)
+            : globMatchPath(rule->pattern, entryName);
+        if (matched) {
+            ignored = !rule->negated;
+        }
+    }
+    return ignored;
+}
+
 bool copyFileBinary(const char *srcPath, const char *dstPath) {
     FILE *in = spmFopen(srcPath, "rb");
     if (!in) return false;
@@ -238,6 +382,10 @@ bool copyFileBinary(const char *srcPath, const char *dstPath) {
     fclose(in);
     fclose(out);
     return ok;
+}
+
+bool copyDirRecursive(const char *srcDir, const char *dstDir) {
+    return copyDirFiltered(srcDir, dstDir, "", NULL);
 }
 
 #ifndef _WIN32
@@ -427,7 +575,7 @@ void removeDirRecursive(const char *dirPath) {
     rmdir(dirPath);
 }
 
-bool copyDirRecursive(const char *srcDir, const char *dstDir) {
+bool copyDirFiltered(const char *srcDir, const char *dstDir, const char *relPrefix, const IgnoreList *ignores) {
     if (!ensureDirRecursive(dstDir)) return false;
     DIR *dir = opendir(srcDir);
     if (!dir) return false;
@@ -435,19 +583,25 @@ bool copyDirRecursive(const char *srcDir, const char *dstDir) {
     bool ok = true;
     while ((entry = readdir(dir)) != NULL) {
         if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
-        if (strcmp(entry->d_name, ".git") == 0 || strcmp(entry->d_name, "dependencies") == 0) continue;
+
         char srcFull[SPM_PATH_BUF];
         char dstFull[SPM_PATH_BUF];
+        char relChild[SPM_PATH_BUF];
         if (!joinPath(srcFull, sizeof(srcFull), srcDir, entry->d_name) ||
-            !joinPath(dstFull, sizeof(dstFull), dstDir, entry->d_name)) {
+            !joinPath(dstFull, sizeof(dstFull), dstDir, entry->d_name) ||
+            !joinRelPath(relChild, sizeof(relChild), relPrefix, entry->d_name)) {
             ok = false;
             break;
         }
         struct stat st;
         if (lstat(srcFull, &st) != 0) continue;
         if (S_ISLNK(st.st_mode)) continue;
-        if (S_ISDIR(st.st_mode)) {
-            if (!copyDirRecursive(srcFull, dstFull)) {
+
+        bool isDir = S_ISDIR(st.st_mode);
+        if (isPathIgnored(ignores, relChild, entry->d_name, isDir)) continue;
+
+        if (isDir) {
+            if (!copyDirFiltered(srcFull, dstFull, relChild, ignores)) {
                 ok = false;
                 break;
             }

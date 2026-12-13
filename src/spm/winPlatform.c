@@ -446,7 +446,7 @@ void removeDirRecursive(const char *dirPath) {
     }
 }
 
-bool copyDirRecursive(const char *srcDir, const char *dstDir) {
+bool copyDirFiltered(const char *srcDir, const char *dstDir, const char *relPrefix, const IgnoreList *ignores) {
     if (!ensureDirRecursive(dstDir)) return false;
     char pattern[SPM_PATH_BUF];
     if (!joinPath(pattern, sizeof(pattern), srcDir, "*")) return false;
@@ -461,27 +461,33 @@ bool copyDirRecursive(const char *srcDir, const char *dstDir) {
     bool ok = true;
     do {
         if (wcscmp(ffd.cFileName, L".") == 0 || wcscmp(ffd.cFileName, L"..") == 0) continue;
+        if (ffd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;
+
         char *nameUtf8 = wideToUtf8(ffd.cFileName);
         if (!nameUtf8) {
             ok = false;
             break;
         }
-        if (strcmp(nameUtf8, ".git") == 0 || strcmp(nameUtf8, "dependencies") == 0) {
-            free(nameUtf8);
-            continue;
-        }
+
         char srcFull[SPM_PATH_BUF];
         char dstFull[SPM_PATH_BUF];
+        char relChild[SPM_PATH_BUF];
         bool built = joinPath(srcFull, sizeof(srcFull), srcDir, nameUtf8) &&
-                     joinPath(dstFull, sizeof(dstFull), dstDir, nameUtf8);
+                     joinPath(dstFull, sizeof(dstFull), dstDir, nameUtf8) &&
+                     joinRelPath(relChild, sizeof(relChild), relPrefix, nameUtf8);
+
+        bool isDir = (ffd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        bool skip = built ? isPathIgnored(ignores, relChild, nameUtf8, isDir) : true;
         free(nameUtf8);
+
         if (!built) {
             ok = false;
             break;
         }
-        if (ffd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;
-        if (ffd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            if (!copyDirRecursive(srcFull, dstFull)) {
+        if (skip) continue;
+
+        if (isDir) {
+            if (!copyDirFiltered(srcFull, dstFull, relChild, ignores)) {
                 ok = false;
                 break;
             }

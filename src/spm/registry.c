@@ -354,8 +354,13 @@ static bool installLocalDiskPackage(
         }
     }
 
+    IgnoreList ignores;
+    loadSpmIgnore(sourceDir, &ignores);
     removeDirRecursive(finalDir);
-    if (!copyDirRecursive(sourceDir, finalDir)) {
+    bool copied = copyDirFiltered(sourceDir, finalDir, "", &ignores);
+    freeIgnoreList(&ignores);
+
+    if (!copied) {
         logOut(LogFatal, "failed copying local package from '%s'", sourceDir);
         return false;
     }
